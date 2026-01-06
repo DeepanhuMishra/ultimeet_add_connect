@@ -6,6 +6,7 @@ from flask import Flask, request, redirect
 import requests
 import urllib.parse
 from dotenv import load_dotenv
+from db import user_integrations
 
 load_dotenv()
 
@@ -13,20 +14,17 @@ app = Flask(__name__)
 ACCESS_TOKEN = None
 server_should_stop = False
 SLACK_SCOPES = [
-    "channels:read", 
+    "channels:read",
     "channels:history",
-    "groups:read", 
+    "groups:read",
     "groups:history",
-    "im:read", 
+    "im:read",
     "im:history",
-    "mpim:read", 
+    "mpim:read",
     "mpim:history",
     "users:read"
 ]
 GMAIL_SCOPES = [
-    "openid",
-    "email",
-    "profile",
     "https://www.googleapis.com/auth/gmail.readonly"
 ]
 
@@ -58,13 +56,23 @@ def save_tokens(email, token_data):
 
 @app.route("/gmail_connect")
 def gmail_connect():
+    user_id = request.args.get("user_id")  # or from session / JWT
+
+    state_payload = {
+        "user_id": user_id,
+        "platform": "gmail"
+    }
+
+    state = urllib.parse.quote(json.dumps(state_payload))
+
     params = {
         "response_type": "code",
         "client_id": os.getenv("GMAIL_CLIENT_ID"),
         "redirect_uri": os.getenv("GMAIL_REDIRECT_URI"),
         "scope": " ".join(GMAIL_SCOPES),
         "access_type": "offline",
-        "prompt": "consent"
+        "prompt": "consent",
+        "state": state
     }
     return redirect("https://accounts.google.com/o/oauth2/v2/auth?" + urlencode(params))
 
@@ -72,6 +80,12 @@ def gmail_connect():
 @app.route("/oauth2callback")
 def oauth2callback():
     code = request.args.get("code")
+    state = request.args.get("state")
+
+    # Decode state
+    state_data = json.loads(urllib.parse.unquote(state))
+    user_id = state_data["user_id"]
+
 
     token_res = requests.post(
         os.getenv("GMAIL_TOKEN_ENDPOINT"),
@@ -96,23 +110,51 @@ def oauth2callback():
 
     email = userinfo["email"]
 
-    # save tokens to file
-    save_tokens(email, {
+    to_save_gmail = {
+        "email": email,
         "access_token": access_token,
         "refresh_token": refresh_token,
         "expiry": str(datetime.datetime.utcnow() + datetime.timedelta(seconds=expires_in))
-    })
+    }
 
-    return f"Connected Gmail for {email}! Tokens saved."
+    user_integrations.update_one(
+        {"user_id": user_id},
+        {
+            "$set": {
+                "gmail": to_save_gmail,
+                "updated_at": datetime.utcnow()
+            },
+            "$setOnInsert": {
+                "user_id": user_id,
+                "created_at": datetime.utcnow()
+            }
+        },
+        upsert=True
+    )
+
+    if (access_token and refresh_token):
+        return {"message": "Gmail Connected Successfully"},200
+    else:
+        return {"message": "An issue occured. Try again later."},400
 
 @app.route("/outlook_connect")
 def outlook_connect():
+    user_id = request.args.get("user_id")  # or from session / JWT
+
+    state_payload = {
+        "user_id": user_id,
+        "platform": "outlook"
+    }
+
+    state = urllib.parse.quote(json.dumps(state_payload))
+
     params = {
         "client_id": os.getenv("OUTLOOK_CLIENT_ID"),
         "response_type": "code",
         "redirect_uri": os.getenv("OUTLOOK_REDIRECT_URI"),
         "scope": "offline_access Mail.Read User.Read Mail.Send",
-        "response_mode": "query"
+        "response_mode": "query",
+        "state": state
     }
     url = os.getenv("OUTLOOK_AUTH_URL") + "?" + urllib.parse.urlencode(params)
     return redirect(url)
@@ -120,6 +162,12 @@ def outlook_connect():
 @app.route("/outlook/callback")
 def callback():
     code = request.args.get("code")
+    state = request.args.get("state")
+
+    # Decode state
+    state_data = json.loads(urllib.parse.unquote(state))
+    user_id = state_data["user_id"]
+
     if not code:
         return "Missing code."
 
@@ -135,7 +183,7 @@ def callback():
     token_res = requests.post(os.getenv("OUTLOOK_TOKEN_URL"), data=token_data).json()
 
     if "access_token" not in token_res:
-        return f"Token exchange failed: {token_res}"
+        return {"message": "Email is not found. Try again later."}, 400
 
     access = token_res["access_token"]
     refresh = token_res.get("refresh_token")
@@ -146,30 +194,54 @@ def callback():
 
     email = profile.get("mail") or profile.get("userPrincipalName")
     if not email:
-        return "Unable to fetch user email."
+        return {"message": "Email is not found. Try again later."}, 400
 
-    # Auto-generate user_id (email-based)
-    user_id = email.replace("@", "_").replace(".", "_")
-
-    users = load_users()
-    users[user_id] = {
+    to_save_outlook = {
         "email": email,
         "access_token": access,
-        "refresh_token": refresh
+        "refresh_token": refresh,
+        "expiry": str(datetime.datetime.utcnow() + datetime.timedelta(seconds=token_res.get("expires_in", 3600)))
     }
-    save_users(users)
 
-    return f"Outlook connected automatically for {email}!"
+    user_integrations.update_one(
+        {"user_id": user_id},
+        {
+            "$set": {
+                "outlook": to_save_outlook,
+                "updated_at": datetime.datetime.utcnow()
+            },
+            "$setOnInsert": {
+                "user_id": user_id,
+                "created_at": datetime.datetime.utcnow()
+            }
+        },
+        upsert=True
+    )
+
+    if (access and refresh):
+        return {"message": "Outlook Connected Successfully"},200
+    else:
+        return {"message": "An issue occured. Try again later."},400
+
 
 @app.route('/slack_connect')
 def slack_connect():
     """Start OAuth flow"""
     scope_string = ",".join(SLACK_SCOPES)
+    user_id = request.args.get("user_id")  # or from session / JWT
+
+    state_payload = {
+        "user_id": user_id,
+        "platform": "slack"
+    }
+
+    state = urllib.parse.quote(json.dumps(state_payload))
     auth_url = (
         f"{os.getenv('SLACK_OAUTH_URL')}"
         f"?client_id={os.getenv('SLACK_CLIENT_ID')}"
         f"&user_scope={scope_string}"
         f"&redirect_uri={os.getenv('SLACK_REDIRECT_URI')}"
+        f"&state={state}"
     )
     return redirect(auth_url)
 
@@ -178,13 +250,18 @@ def slack_connect():
 def slack_callback():
     """Handle OAuth callback"""
     global ACCESS_TOKEN, server_should_stop
-    
+
     code = request.args.get('code')
     error = request.args.get('error')
-    
+    state = request.args.get("state")
+
+    # Decode state
+    state_data = json.loads(urllib.parse.unquote(state))
+    user_id = state_data["user_id"]
+
     if error:
         return f"<h1>Error: {error}</h1><p>Authorization failed!</p>"
-    
+
     # Exchange code for token
     response = requests.post(
         os.getenv("SLACK_TOKEN_URL"),
@@ -195,17 +272,17 @@ def slack_callback():
             'redirect_uri': os.getenv("SLACK_REDIRECT_URI")
         }
     )
-    
+
     data = response.json()
-    
-    if not data.get('ok'):
-        return f"<h1>Error</h1><p>{data.get('error', 'Unknown error')}</p>"
-    
+
+    #if not data.get('ok'):
+    #   return {"message": "Some error occured. Try again later."},400
+
     # Extract info
     access_token = data['authed_user']['access_token']
     team_name = data['team']['name']
     slack_user_id = data['authed_user']['id']
-    
+
     # Get username
     user_info_response = requests.get(
         f"{os.getenv('SLACK_API_BASE')}users.info",
@@ -214,7 +291,7 @@ def slack_callback():
     )
     user_info = user_info_response.json()
     slack_username = user_info.get('user', {}).get('name', slack_user_id)
-    
+
     # Save token permanently
     token_data = {
         'access_token': access_token,
@@ -223,18 +300,99 @@ def slack_callback():
         'slack_user_id': slack_user_id,
         'authorized_at': datetime.datetime.now().isoformat()
     }
-    save_token(token_data)
-    
+
+    to_save_slack = {
+        "user_id": slack_user_id,
+        "user_name": slack_username,
+        "access_token": access_token,
+        "team_name": team_name,
+    }
+    user_integrations.update_one(
+        {"user_id": user_id},
+        {
+            "$set": {
+                "slack": to_save_slack,
+                "updated_at": datetime.datetime.utcnow()
+            },
+            "$setOnInsert": {
+                "user_id": user_id,
+                "created_at": datetime.datetime.utcnow()
+            }
+        },
+        upsert=True
+    )
+
     ACCESS_TOKEN = access_token
     server_should_stop = True
-    
-    return f"""
-    <h1>✅ Successfully Connected!</h1>
-    <p>Workspace: <strong>{team_name}</strong></p>
-    <p>User: <strong>{slack_username}</strong></p>
-    <p>You can close this window now.</p>
-    <p><strong>Token saved! You won't need to authorize again.</strong></p>
-    """
+    if (access_token):
+        return {"message": "Slack Connected Successfully"},200
+    else:
+        return {"message": "An issue occured. Try again later."},400
+
+
+@app.route('/oauth-callback')
+def oauth_callback():
+    # 1. Get the temporary code from the URL
+    code = request.args.get('code')
+    try:
+        state = request.args.get("state")
+
+        # Decode state
+        state_data = json.loads(urllib.parse.unquote(state))
+        user_id = state_data["user_id"]
+    except:
+        user_id = None
+
+    if not code:
+        return "Error: No code provided", 400
+
+    # 2. Prepare the payload for HubSpot
+    payload = {
+        'grant_type': 'authorization_code',
+        'client_id': os.getenv("HUBSPOT_CLIENT_ID"),
+        'client_secret': os.getenv("HUBSPOT_CLIENT_SECRET"),
+        'redirect_uri': os.getenv("HUBSPOT_REDIRECT_URI"),
+        'code': code
+    }
+
+    # 3. Exchange code for Access and Refresh tokens
+    response = requests.post(
+        'https://api.hubapi.com/oauth/v1/token',
+        data=payload,
+        headers={'Content-Type': 'application/x-www-form-urlencoded'}
+    )
+
+    if response.status_code == 200:
+        tokens = response.json()
+
+        if(user_id):
+            to_save_hubspot = {
+                "access_token": tokens["access_token"],
+                "refresh_token": tokens["refresh_token"],
+                "expiry": str(datetime.datetime.utcnow() + datetime.timedelta(seconds=tokens.get("expires_in", 3600)))
+            }
+            user_integrations.update_one(
+                {"user_id": user_id},
+                {
+                    "$set": {
+                        "hubspot": to_save_hubspot,
+                        "updated_at": datetime.datetime.utcnow()
+                    },
+                    "$setOnInsert": {
+                        "user_id": user_id,
+                        "created_at": datetime.datetime.utcnow()
+                    }
+                },
+                upsert=True
+            )
+        # 4. Save tokens to a JSON file
+        else:
+            with open(os.getenv("HUBSPOT_TOKEN_FILE"), 'w') as f:
+                json.dump(tokens, f, indent=4)
+
+        return {"message": "HubSpot Connected Successfully"},200
+    else:
+        return {"message": "An issue occured. Try again later."},response.status_code
 
 if __name__ == "__main__":
     app.run(port=8000, debug=True)
