@@ -32,7 +32,11 @@ SLACK_SCOPES = [
 ]
 
 GMAIL_SCOPES = [
-    "https://www.googleapis.com/auth/gmail.readonly"
+    "https://www.googleapis.com/auth/gmail.readonly",
+    "https://www.googleapis.com/auth/gmail.compose",
+    "openid",
+    "email",
+    "profile"
 ]
 
 logger = get_logger(__name__)
@@ -107,7 +111,13 @@ def ingest_data(req: UserIDRequest):
 
 @app.route("/gmail_connect")
 def gmail_connect():
-    user_id = request.args.get("user_id")  # or from session / JWT
+    try:
+       user_id = request.args.get("user_id")
+    except:
+       user_id = "USER_000"
+    if not user_id:
+       user_id = "USER_000"
+
 
     state_payload = {
         "user_id": user_id,
@@ -173,11 +183,11 @@ def oauth2callback():
         {
             "$set": {
                 "gmail": to_save_gmail,
-                "updated_at": datetime.utcnow()
+                "updated_at": datetime.datetime.utcnow()
             },
             "$setOnInsert": {
                 "user_id": user_id,
-                "created_at": datetime.utcnow()
+                "created_at": datetime.datetime.utcnow()
             }
         },
         upsert=True
@@ -190,7 +200,12 @@ def oauth2callback():
 
 @app.route("/outlook_connect")
 def outlook_connect():
-    user_id = request.args.get("user_id")  # or from session / JWT
+    try:
+       user_id = request.args.get("user_id")  # or from session / JWT
+    except:
+       user_id = "USER_000"
+    if not user_id:
+       user_id = "USER_000"
 
     state_payload = {
         "user_id": user_id,
@@ -279,7 +294,12 @@ def callback():
 def slack_connect():
     """Start OAuth flow"""
     scope_string = ",".join(SLACK_SCOPES)
-    user_id = request.args.get("user_id")  # or from session / JWT
+    try:
+       user_id = request.args.get("user_id")
+    except:
+       user_id = "USER_000"
+    if not user_id:
+       user_id = "USER_000"
 
     state_payload = {
         "user_id": user_id,
@@ -304,7 +324,14 @@ def slack_callback():
 
     code = request.args.get('code')
     error = request.args.get('error')
-    state = request.args.get("state")
+    try:
+        state = request.args.get("state")
+
+        # Decode state
+        state_data = json.loads(urllib.parse.unquote(state))
+        user_id = state_data["user_id"]
+    except:
+        user_id = "USER_000"
 
     # Decode state
     state_data = json.loads(urllib.parse.unquote(state))
@@ -392,7 +419,7 @@ def oauth_callback():
         state_data = json.loads(urllib.parse.unquote(state))
         user_id = state_data["user_id"]
     except:
-        user_id = None
+        user_id = "USER_000"
 
     if not code:
         return "Error: No code provided", 400
