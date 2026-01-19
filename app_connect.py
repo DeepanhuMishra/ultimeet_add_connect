@@ -1,24 +1,23 @@
-from fastapi import FastAPI, HTTPException, Body
-from pydantic import BaseModel
-from typing import Dict, Any, List, Optional
-from src.pipeline import IngestionPipeline
-from src.services.mongodb_service import MongoDBService
-from src.utils.logger_utils import get_logger
 import os
 import json
 import datetime
+import urllib.parse
 from urllib.parse import urlencode
 from flask import Flask, request, redirect
 import requests
-import urllib.parse
 from dotenv import load_dotenv
+from src.pipeline import IngestionPipeline
+from src.services.mongodb_service import MongoDBService
+from src.utils.logger_utils import get_logger
 from db import user_integrations
 
 load_dotenv()
 
 app = Flask(__name__)
+
 ACCESS_TOKEN = None
 server_should_stop = False
+
 SLACK_SCOPES = [
     "channels:read",
     "channels:history",
@@ -41,9 +40,6 @@ GMAIL_SCOPES = [
 
 logger = get_logger(__name__)
 mongo_service = MongoDBService()
-
-class UserIDRequest(BaseModel):
-    user_id: str
 
 def load_users():
     if not os.path.exists(os.getenv("OUTLOOK_DATA_FILE")):
@@ -70,44 +66,65 @@ def save_tokens(email, token_data):
     with open(os.getenv("GMAIL_TOKENS_FILE"), "w") as f:
         json.dump(all_tokens, f, indent=4)
 
-@app.post("/api/ingest_data")
-def ingest_data(req: UserIDRequest):
+@app.route("/api/ingest_data", methods=["POST"])
+def ingest_data():
     try:
-        user_creds = mongo_service.fetch_user_credentials(req.user_id)
+        data = request.get_json()
 
+        if not data or "user_id" not in data:
+            return {
+                "success": False,
+                "message": "user_id is required",
+                "results": {}
+            }, 400
+
+        user_id = data["user_id"]
+
+        user_creds = mongo_service.fetch_user_credentials(user_id)
         if not user_creds:
-            raise HTTPException(status_code=404, detail="User not found")
+            return {
+                "success": False,
+                "message": "User not found",
+                "results": {}
+            }, 404
 
         # Run pipeline synchronously
-        pipeline = IngestionPipeline(user_id=req.user_id)
+        pipeline = IngestionPipeline(user_id=user_id)
         results = pipeline.run(user_creds)
 
         # Check if all services failed
         all_failed = all(
-            results.get(service) is None or 
-            (isinstance(results.get(service), dict) and results.get(service, {}).get("status") == "error")
+            results.get(service) is None or
+            (
+                isinstance(results.get(service), dict)
+                and results.get(service, {}).get("status") == "error"
+            )
             for service in ["gmail", "slack", "outlook"]
             if service in user_creds
         )
 
-        # Determine success status
         has_errors = "errors" in results and results["errors"]
-        
+
         return {
-            "success": not all_failed,  # Success if at least one service worked
-            "message": "Ingestion completed with errors" if has_errors else "Ingestion completed successfully",
+            "success": not all_failed,
+            "message": (
+                "Ingestion completed with errors"
+                if has_errors
+                else "Ingestion completed successfully"
+            ),
             "results": results
-        }
-    except HTTPException as he:
-        raise he
+        }, 200
+
     except Exception as e:
-        logger.error(f"Unexpected error in ingest_data: {str(e)}", exc_info=True)
-        # Return error response instead of raising exception
+        logger.error(
+            f"Unexpected error in ingest_data: {str(e)}",
+            exc_info=True
+        )
         return {
             "success": False,
             "message": f"Pipeline initialization failed: {str(e)}",
             "results": {}
-        }
+        }, 500
 
 @app.route("/gmail_connect")
 def gmail_connect():
