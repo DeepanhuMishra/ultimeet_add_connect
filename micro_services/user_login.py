@@ -12,7 +12,7 @@ client = MongoClient(os.getenv("MONGODB_URI"))
 db = client[os.getenv("MONGODB_DB")]
 login_credentials_col = db["login_credentials"]
 
-def login(email, password):
+def userlogin(email, password):
     try:
         user = login_credentials_col.find_one(
             {

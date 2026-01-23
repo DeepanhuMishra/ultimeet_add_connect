@@ -12,7 +12,7 @@ client = MongoClient(os.getenv("MONGODB_URI"))
 db = client[os.getenv("MONGODB_DB")]
 login_credentials_col = db["login_credentials"]
 
-def signup(email, password, access_key, user_id, created_at, user_name):
+def usersignup(email, password, access_key, user_id, created_at, user_name):
     try:
         # Fetch access key from environment
         env_access_key = os.getenv("ACCESS_KEY")

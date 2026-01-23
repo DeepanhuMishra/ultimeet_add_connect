@@ -10,8 +10,8 @@ from src.services.mongodb_service import MongoDBService
 from src.utils.logger_utils import get_logger
 from db import user_integrations
 import jsonify
-from micro_services.user_signup import signup
-from micro_services.user_login import login
+from micro_services.user_signup import usersignup
+from micro_services.user_login import userlogin
 from micro_services.get_people import people
 from micro_services.get_projects import projects
 from micro_services.get_tasks import tasks
@@ -80,11 +80,9 @@ def chatbot():
     data = request.get_json()
 
     user_query = data.get("query")
+    resp, status_code = chatbot(user_query)
 
-    return {
-        "success": True,
-        "response": ""
-    }, 200
+    return jsonify(resp), status_code
 
 # Signup endpoint (code to be written here)
 @app.route("/api/auth/signup", methods=["POST"])
@@ -107,7 +105,7 @@ def signup():
         created_at = datetime.datetime.utcnow()
 
         # Call login/signup handler
-        resp, resp_code = signup(email, password, access_key, user_id, created_at, user_name)
+        resp, resp_code = usersignup(email, password, access_key, user_id, created_at, user_name)
 
         return resp, resp_code
 
@@ -126,7 +124,7 @@ def login():
     email = data.get("email")
     password = data.get("password")
 
-    resp, status_code = login(email, password)
+    resp, status_code = userlogin(email, password)
     return jsonify(resp), status_code
 
 # Projects endpoint (code to be written here)
@@ -135,7 +133,7 @@ def get_projects():
     data = request.json
     user_id = data.get("user_id")
 
-    resp, status_code = get_projects(user_id)
+    resp, status_code = projects(user_id)
     return jsonify(resp), status_code
 
 # People endpoint (code to be written here)
@@ -144,7 +142,7 @@ def get_people():
     data = request.json
     user_id = data.get("user_id")
 
-    resp, status_code = get_people(user_id)
+    resp, status_code = people(user_id)
     return jsonify(resp), status_code
 
 # Tasks endpoint (code to be written here)
@@ -153,7 +151,7 @@ def get_tasks():
     data = request.json
     user_id = data.get("user_id")
 
-    resp, status_code = get_tasks(user_id)
+    resp, status_code = tasks(user_id)
     return jsonify(resp), status_code
 
 @app.route("/api/ingest_data", methods=["POST"])
