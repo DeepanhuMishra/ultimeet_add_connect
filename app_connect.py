@@ -5,11 +5,19 @@ import urllib.parse
 from urllib.parse import urlencode
 from flask import Flask, request, redirect
 import requests
-from dotenv import load_dotenv
 from src.pipeline import IngestionPipeline
 from src.services.mongodb_service import MongoDBService
 from src.utils.logger_utils import get_logger
 from db import user_integrations
+import jsonify
+from micro_services.user_signup import signup
+from micro_services.user_login import login
+from micro_services.get_people import people
+from micro_services.get_projects import projects
+from micro_services.get_tasks import tasks
+from micro_services.chat_bot import chatbot
+import uuid
+from dotenv import load_dotenv
 
 load_dotenv()
 
@@ -65,6 +73,88 @@ def save_tokens(email, token_data):
 
     with open(os.getenv("GMAIL_TOKENS_FILE"), "w") as f:
         json.dump(all_tokens, f, indent=4)
+
+# Chatbot endpoints (code to be written here)
+@app.route("/api/chat", methods=["POST"])
+def chatbot():
+    data = request.get_json()
+
+    user_query = data.get("query")
+
+    return {
+        "success": True,
+        "response": ""
+    }, 200
+
+# Signup endpoint (code to be written here)
+@app.route("/api/auth/signup", methods=["POST"])
+def signup():
+    try:
+        data = request.get_json()
+
+        email = data.get("email")
+        password = data.get("password")
+        access_key = data.get("access_key")
+        user_name = data.get("user_name")
+
+        if not email or not password:
+            return {
+                "success": False,
+                "message": "Email and password are required"
+            }, 400
+
+        user_id = str(uuid.uuid4())
+        created_at = datetime.datetime.utcnow()
+
+        # Call login/signup handler
+        resp, resp_code = signup(email, password, access_key, user_id, created_at, user_name)
+
+        return resp, resp_code
+
+    except Exception as e:
+        logger.error(f"Signup failed: {str(e)}", exc_info=True)
+        return {
+            "success": False,
+            "message": "Signup failed"
+        }, 500
+
+# Login endpoint (code to be written here)
+@app.route("/api/auth/login", methods=["POST"])
+def login():
+    data = request.json
+
+    email = data.get("email")
+    password = data.get("password")
+
+    resp, status_code = login(email, password)
+    return jsonify(resp), status_code
+
+# Projects endpoint (code to be written here)
+@app.route("/api/projects", methods=["POST"])
+def get_projects():
+    data = request.json
+    user_id = data.get("user_id")
+
+    resp, status_code = get_projects(user_id)
+    return jsonify(resp), status_code
+
+# People endpoint (code to be written here)
+@app.route("/api/people", methods=["POST"])
+def get_people():
+    data = request.json
+    user_id = data.get("user_id")
+
+    resp, status_code = get_people(user_id)
+    return jsonify(resp), status_code
+
+# Tasks endpoint (code to be written here)
+@app.route("/api/tasks", methods=["POST"])
+def get_tasks():
+    data = request.json
+    user_id = data.get("user_id")
+
+    resp, status_code = get_tasks(user_id)
+    return jsonify(resp), status_code
 
 @app.route("/api/ingest_data", methods=["POST"])
 def ingest_data():
