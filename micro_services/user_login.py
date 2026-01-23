@@ -2,9 +2,6 @@ from pymongo import MongoClient
 import os
 import dotenv
 from flask import request
-from logger_utils import get_logger
-
-logger = get_logger(__name__)
 
 dotenv.load_dotenv()
 
@@ -12,7 +9,7 @@ client = MongoClient(os.getenv("MONGODB_URI"))
 db = client[os.getenv("MONGODB_DB")]
 login_credentials_col = db["login_credentials"]
 
-def userlogin(email, password):
+def userlogin(email, password, logger):
     try:
         user = login_credentials_col.find_one(
             {

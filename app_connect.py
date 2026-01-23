@@ -80,7 +80,7 @@ def chatbot():
     data = request.get_json()
 
     user_query = data.get("query")
-    resp, status_code = chatbot(user_query)
+    resp, status_code = chatbot(user_query, logger)
 
     return jsonify(resp), status_code
 
@@ -105,7 +105,7 @@ def signup():
         created_at = datetime.datetime.utcnow()
 
         # Call login/signup handler
-        resp, resp_code = usersignup(email, password, access_key, user_id, created_at, user_name)
+        resp, resp_code = usersignup(email, password, access_key, user_id, created_at, user_name, logger)
 
         return resp, resp_code
 
@@ -124,7 +124,7 @@ def login():
     email = data.get("email")
     password = data.get("password")
 
-    resp, status_code = userlogin(email, password)
+    resp, status_code = userlogin(email, password, logger)
     return jsonify(resp), status_code
 
 # Projects endpoint (code to be written here)
@@ -133,7 +133,7 @@ def get_projects():
     data = request.json
     user_id = data.get("user_id")
 
-    resp, status_code = projects(user_id)
+    resp, status_code = projects(user_id, logger)
     return jsonify(resp), status_code
 
 # People endpoint (code to be written here)
@@ -142,7 +142,7 @@ def get_people():
     data = request.json
     user_id = data.get("user_id")
 
-    resp, status_code = people(user_id)
+    resp, status_code = people(user_id, logger)
     return jsonify(resp), status_code
 
 # Tasks endpoint (code to be written here)
@@ -151,7 +151,7 @@ def get_tasks():
     data = request.json
     user_id = data.get("user_id")
 
-    resp, status_code = tasks(user_id)
+    resp, status_code = tasks(user_id, logger)
     return jsonify(resp), status_code
 
 @app.route("/api/ingest_data", methods=["POST"])

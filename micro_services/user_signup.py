@@ -2,9 +2,6 @@ from pymongo import MongoClient
 import os
 import dotenv
 from flask import request
-from logger_utils import get_logger
-
-logger = get_logger(__name__)
 
 dotenv.load_dotenv()
 
@@ -12,7 +9,7 @@ client = MongoClient(os.getenv("MONGODB_URI"))
 db = client[os.getenv("MONGODB_DB")]
 login_credentials_col = db["login_credentials"]
 
-def usersignup(email, password, access_key, user_id, created_at, user_name):
+def usersignup(email, password, access_key, user_id, created_at, user_name, logger):
     try:
         # Fetch access key from environment
         env_access_key = os.getenv("ACCESS_KEY")

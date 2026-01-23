@@ -2,9 +2,6 @@ from pymongo import MongoClient
 import os
 import dotenv
 from flask import request
-from logger_utils import get_logger
-
-logger = get_logger(__name__)
 
 dotenv.load_dotenv()
 
@@ -13,7 +10,7 @@ db = client[os.getenv("MONGODB_DB")]
 people_col = db["people"]
 projects_col = db["projects"]
 
-def projects(user_id):
+def projects(user_id, logger):
     try:
         # 1. Fetch projects_involved from people collection
         person = people_col.find_one(

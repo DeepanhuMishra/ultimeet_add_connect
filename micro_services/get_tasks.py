@@ -2,9 +2,6 @@ from pymongo import MongoClient
 import os
 import dotenv
 from flask import request
-from logger_utils import get_logger
-
-logger = get_logger(__name__)
 
 dotenv.load_dotenv()
 
@@ -12,7 +9,7 @@ client = MongoClient(os.getenv("MONGODB_URI"))
 db = client[os.getenv("MONGODB_DB")]
 tasks_col = db["tasks"]
 
-def tasks(user_id):
+def tasks(user_id, logger):
     try:
         tasks_cursor = tasks_col.find(
             {
