@@ -6,7 +6,7 @@ from flask import request
 dotenv.load_dotenv()
 
 client = MongoClient(os.getenv("MONGODB_URI"))
-db = client[os.getenv("MONGODB_DB")]
+db = client[os.getenv("DB_NAME")]
 people_col = db["people"]
 projects_col = db["projects"]
 
@@ -14,7 +14,7 @@ def projects(user_id, logger):
     try:
         # 1. Fetch projects_involved from people collection
         person = people_col.find_one(
-            {"user_id": user_id},
+            {"employee_id": user_id},
             {"_id": 0, "projects_involved": 1}
         )
 
@@ -25,11 +25,14 @@ def projects(user_id, logger):
                 "projects": []
             }, 404
 
-        project_ids = person["projects_involved"]
+        project_ids = []
+        for proj in person["projects_involved"]:
+            project_ids.append(proj["project_id"])
+
 
         # 2. Fetch project details from projects collection
         projects_cursor = projects_col.find(
-            {"project_id": {"$in": project_ids}},
+            {"project_id": project_ids[0]},
             {"_id": 0}
         )
 
@@ -49,7 +52,7 @@ def projects(user_id, logger):
         }, 200
 
     except Exception as e:
-        logger.error(f"Error in get_projects function: {str(e)}", exc_info=True)
+        # logger.error(f"Error in get_projects function: {str(e)}", exc_info=True)
         return {
             "success": False,
             "message": "Failed to fetch projects due to internal error",

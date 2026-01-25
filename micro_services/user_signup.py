@@ -32,7 +32,8 @@ def usersignup(email, password, access_key, user_id, created_at, user_name, logg
 
         return {
             "success": True,
-            "message": "Signup successful"
+            "message": "Signup successful",
+            "user_id": user_id
         }, 200
 
     except Exception as e:
