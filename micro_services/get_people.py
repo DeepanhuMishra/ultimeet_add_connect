@@ -6,7 +6,7 @@ from flask import request
 dotenv.load_dotenv()
 
 client = MongoClient(os.getenv("MONGODB_URI"))
-db = client[os.getenv("MONGODB_DB")]
+db = client[os.getenv("DB_NAME")]
 tasks_col = db["tasks"]
 
 def people(user_id, logger):
