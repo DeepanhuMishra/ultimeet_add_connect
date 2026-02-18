@@ -79,7 +79,7 @@ Return output in the following structure:
 """
 
     # Example (pseudo-code)
-    llm_client = OpenAI(api_key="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")
+    llm_client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
     response = llm_client.chat.completions.create(
         model="gpt-4o-mini",
         messages=[{"role": "user", "content": prompt}],
