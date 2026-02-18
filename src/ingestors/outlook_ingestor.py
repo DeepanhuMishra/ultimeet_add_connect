@@ -2,6 +2,9 @@ import requests
 from datetime import datetime, timedelta, timezone
 from typing import List, Dict, Any
 from src.ingestors.base_ingestor import BaseIngestor
+from dotenv import load_dotenv
+
+load_dotenv()
 
 class OutlookIngestor(BaseIngestor):
     def fetch_raw_data(self, credentials: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -47,6 +50,7 @@ class OutlookIngestor(BaseIngestor):
                 return None # Signal need for refresh
             resp.raise_for_status()
             data = resp.json()
+            print("This is the fetched data - \n",data)
             return data.get("value", [])
         except Exception as e:
             return None
@@ -74,6 +78,7 @@ class OutlookIngestor(BaseIngestor):
             return None
 
     def normalize_doc(self, raw_doc: Dict[str, Any]) -> Dict[str, Any]:
+        print("Entered Normalize Doc")
         sender = raw_doc.get("from", {}).get("emailAddress", {})
         name = sender.get("name", "")
         address = sender.get("address", "")

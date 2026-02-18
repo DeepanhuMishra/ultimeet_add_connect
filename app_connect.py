@@ -3,25 +3,36 @@ import json
 import datetime
 import urllib.parse
 from urllib.parse import urlencode
-from flask import Flask, request, redirect
+from flask import Flask, request, redirect, jsonify
 import requests
 from src.pipeline import IngestionPipeline
 from src.services.mongodb_service import MongoDBService
 from src.utils.logger_utils import get_logger
 from db import user_integrations
-import jsonify
 from micro_services.user_signup import usersignup
 from micro_services.user_login import userlogin
 from micro_services.get_people import people
 from micro_services.get_projects import projects
 from micro_services.get_tasks import tasks
 from micro_services.chat_bot import chatbot
+from micro_services.top_priorities import toppriorities
+from micro_services.mind_map import mindmap
+from micro_services.connected_apps import connected
+from micro_services.draft_mail import draft_task_mail
+from micro_services.update_task_status import update_tasks
+from micro_services.get_task_from_id import get_task_details
 import uuid
+from flask_cors import CORS
 from dotenv import load_dotenv
 
 load_dotenv()
 
 app = Flask(__name__)
+CORS(
+    app,
+    resources={r"/*": {"origins": "*"}},
+    supports_credentials=False
+)
 
 ACCESS_TOKEN = None
 server_should_stop = False
@@ -43,7 +54,10 @@ GMAIL_SCOPES = [
     "https://www.googleapis.com/auth/gmail.compose",
     "openid",
     "email",
-    "profile"
+    "profile",
+    "https://www.googleapis.com/auth/calendar.events",
+    "https://www.googleapis.com/auth/calendar.readonly",
+    "https://www.googleapis.com/auth/calendar"
 ]
 
 logger = get_logger(__name__)
@@ -74,13 +88,84 @@ def save_tokens(email, token_data):
     with open(os.getenv("GMAIL_TOKENS_FILE"), "w") as f:
         json.dump(all_tokens, f, indent=4)
 
+@app.route("/api/task_detail", methods=["POST"])
+def task_detail():
+    data = request.get_json()
+
+    task_id = data.get("task_id")
+    resp, status_code = get_task_details(task_id, logger)
+
+    return jsonify(resp), status_code
+
+@app.route("/api/tasks/complete", methods=["POST"])
+def complete_task_endpoint():
+    data = request.json
+
+    task_id = data.get("task_id")
+    user_id = data.get("user_id")
+
+    if not task_id or not user_id:
+        return {"message": "task_id and user_id are required"}, 400
+
+    resp, status_code =  update_tasks(
+        task_id=task_id,
+        user_id=user_id,
+        new_status="Completed",
+        logger=logger
+    )
+
+    return jsonify(resp), status_code
+
+@app.route("/api/draft_mail", methods=["POST"])
+def draft_mail_api():
+    data = request.json
+
+    resp, status_code = draft_task_mail(
+        user_id=data.get("user_id"),
+        to_email=data.get("to_email"),
+        task_detail=data.get("task_detail"),
+        mail_update=data.get("mail_update"),
+        logger=logger
+    )
+
+    return jsonify(resp), status_code
+
+@app.route("/api/connected_apps", methods=["GET"])
+def connected_apps():
+    user_id = request.args.get("user_id")
+
+    resp, status_code = connected(user_id, logger)
+
+    return jsonify(resp), status_code
+
+@app.route("/api/top_priorities", methods=["POST"])
+def top_priorities():
+    data = request.get_json()
+
+    user_id = data.get("user_id")
+    resp, status_code = toppriorities(user_id, logger)
+
+    return jsonify(resp), status_code
+
+@app.route("/api/mind_map", methods=["POST"])
+def mind_map():
+    data = request.get_json()
+
+    user_id = data.get("user_id")
+    resp, status_code = mindmap(user_id, logger)
+
+    return jsonify(resp), status_code
+
 # Chatbot endpoints (code to be written here)
 @app.route("/api/chat", methods=["POST"])
-def chatbot():
+def chat_bot():
     data = request.get_json()
 
     user_query = data.get("query")
-    resp, status_code = chatbot(user_query, logger)
+    user_id = data.get("user_id")
+    if not user_id:
+       user_id = "USER_000"
+    resp, status_code = chatbot(user_query, user_id, logger)
 
     return jsonify(resp), status_code
 
@@ -168,6 +253,17 @@ def ingest_data():
 
         user_id = data["user_id"]
 
+        last_fetched = mongo_service.fetch_last_updated_at(user_id)
+        if last_fetched is not None:
+            current_time = datetime.datetime.utcnow()
+            time_diff = current_time - last_fetched
+            if time_diff.total_seconds() < 1800:
+                return {
+                    "success": True,
+                    "message": "Data recently ingested. Skipping ingestion.",
+                    "results": {}
+                }, 200
+
         user_creds = mongo_service.fetch_user_credentials(user_id)
         if not user_creds:
             return {
@@ -192,6 +288,8 @@ def ingest_data():
         )
 
         has_errors = "errors" in results and results["errors"]
+        if(not all_failed):
+            mongo_service.update_ingestion_timestamp(user_id, datetime.datetime.utcnow())
 
         return {
             "success": not all_failed,
@@ -219,9 +317,9 @@ def gmail_connect():
     try:
        user_id = request.args.get("user_id")
     except:
-       user_id = "USER_000"
+       user_id = "3981b28c-9669-4322-bcb5-2b9c3f6cb0b8"
     if not user_id:
-       user_id = "USER_000"
+       user_id = "3981b28c-9669-4322-bcb5-2b9c3f6cb0b8"
 
 
     state_payload = {
@@ -299,18 +397,22 @@ def oauth2callback():
     )
 
     if (access_token and refresh_token):
-        return {"message": "Gmail Connected Successfully"},200
+         return redirect("http://localhost:4000/integration?connection_status=success&app_name=gmail")
     else:
-        return {"message": "An issue occured. Try again later."},400
+         return redirect("http://localhost:4000/integration?connection_status=failure&app_name=gmail")
+#    if (access_token and refresh_token):
+#        return {"message": "Gmail Connected Successfully"},200
+#    else:
+#        return {"message": "An issue occured. Try again later."},400
 
 @app.route("/outlook_connect")
 def outlook_connect():
     try:
        user_id = request.args.get("user_id")  # or from session / JWT
     except:
-       user_id = "USER_000"
+       user_id = "3981b28c-9669-4322-bcb5-2b9c3f6cb0b8"
     if not user_id:
-       user_id = "USER_000"
+       user_id = "3981b28c-9669-4322-bcb5-2b9c3f6cb0b8"
 
     state_payload = {
         "user_id": user_id,
@@ -390,10 +492,11 @@ def callback():
     )
 
     if (access and refresh):
-        return {"message": "Outlook Connected Successfully"},200
+#        return {"message": "Outlook Connected Successfully"},200
+         return redirect("http://localhost:4000/integration?connection_status=success&app_name=outlook")
     else:
-        return {"message": "An issue occured. Try again later."},400
-
+#        return {"message": "An issue occured. Try again later."},400
+         return redirect("http://localhost:4000/integration?connection_status=failure&app_name=outlook")
 
 @app.route('/slack_connect')
 def slack_connect():
@@ -402,9 +505,9 @@ def slack_connect():
     try:
        user_id = request.args.get("user_id")
     except:
-       user_id = "USER_000"
+       user_id = "3981b28c-9669-4322-bcb5-2b9c3f6cb0b8"
     if not user_id:
-       user_id = "USER_000"
+       user_id = "3981b28c-9669-4322-bcb5-2b9c3f6cb0b8"
 
     state_payload = {
         "user_id": user_id,
@@ -436,7 +539,7 @@ def slack_callback():
         state_data = json.loads(urllib.parse.unquote(state))
         user_id = state_data["user_id"]
     except:
-        user_id = "USER_000"
+        user_id = "3981b28c-9669-4322-bcb5-2b9c3f6cb0b8"
 
     # Decode state
     state_data = json.loads(urllib.parse.unquote(state))
@@ -508,9 +611,9 @@ def slack_callback():
     ACCESS_TOKEN = access_token
     server_should_stop = True
     if (access_token):
-        return {"message": "Slack Connected Successfully"},200
+         return redirect("http://localhost:4000/integration?connection_status=success&app_name=slack")
     else:
-        return {"message": "An issue occured. Try again later."},400
+         return redirect("http://localhost:4000/integration?connection_status=failure&app_name=slack")
 
 
 @app.route('/oauth-callback')
@@ -524,7 +627,7 @@ def oauth_callback():
         state_data = json.loads(urllib.parse.unquote(state))
         user_id = state_data["user_id"]
     except:
-        user_id = "USER_000"
+        user_id = "3981b28c-9669-4322-bcb5-2b9c3f6cb0b8"
 
     if not code:
         return "Error: No code provided", 400
@@ -573,9 +676,9 @@ def oauth_callback():
             with open(os.getenv("HUBSPOT_TOKEN_FILE"), 'w') as f:
                 json.dump(tokens, f, indent=4)
 
-        return {"message": "HubSpot Connected Successfully"},200
+        return redirect("http://localhost:4000/integration?connection_status=success&app_name=hubspot")
     else:
-        return {"message": "An issue occured. Try again later."},response.status_code
+        return redirect("http://localhost:4000/integration?connection_status=failure&app_name=hubspot")
 
 if __name__ == "__main__":
     app.run(port=8000, debug=True)

@@ -13,9 +13,10 @@ def usersignup(email, password, access_key, user_id, created_at, user_name, logg
     try:
         # Fetch access key from environment
         env_access_key = os.getenv("ACCESS_KEY")
-
+        print("Env Access Key : ", env_access_key)
+        print("User Input : ", access_key)
         # Validate access key
-        if access_key != env_access_key:
+        if str(access_key) != str(env_access_key):
             return {
                 "success": False,
                 "message": "Access key does not match"
@@ -32,7 +33,8 @@ def usersignup(email, password, access_key, user_id, created_at, user_name, logg
 
         return {
             "success": True,
-            "message": "Signup successful"
+            "message": "Signup successful",
+            "user_id": user_id
         }, 200
 
     except Exception as e:

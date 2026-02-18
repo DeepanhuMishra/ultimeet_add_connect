@@ -5,6 +5,9 @@ from typing import List, Dict, Any, Optional
 from openai import OpenAI
 from src.utils.logger_utils import get_logger
 from datetime import datetime
+from dotenv import load_dotenv
+
+load_dotenv()
 
 logger = get_logger(__name__)
 
@@ -17,6 +20,7 @@ class DateTimeEncoder(json.JSONEncoder):
 class LLMService:
     def __init__(self):
         self.api_key = os.environ.get("OPENAI_API_KEY")
+        print(self.api_key)
         if not self.api_key:
             raise ValueError("OPENAI_API_KEY environment variable is required")
         self.client = OpenAI(api_key=self.api_key)
@@ -74,12 +78,14 @@ Existing Projects Summary:
 Batch Communications:
 {json.dumps(batch_data, indent=2, cls=DateTimeEncoder)}
 """
+        print("Given data - ", str(batch_data))
         resp = self.client.chat.completions.create(
             model=self.model,
             messages=[{"role": "user", "content": prompt}],
             response_format={"type": "json_object"}
         )
         content = resp.choices[0].message.content
+        print("GPT Response - ", content)
         projects = self.extract_json(content).get("projects", [])
         logger.info(f"LLM routed to projects: {projects}")
         return projects
@@ -95,9 +101,13 @@ You receive:
 Your tasks:
 - Any communication related to organization/work/projects/teams/tasks/meetings/issues/decisions/planning MUST belong to a project (new or existing).
 - Ignore only promotional/newsletter/spam/discount/personal junk.
--
+- Find out the tasks, decisions, plans, issues, updates, and work details mentioned in the communications and mention them in the tasks field.
+- For every task, identify the assigned people (by name if possible) and due dates (if any) and assignee (if any).
+- Also find a clear task description for every task.
+- For communications that relate to existing projects, you MUST update those projects in the "updated_existing_projects" array with the structure below.
 - For communications that clearly do not fit any existing project, you MUST create
   appropriate new projects in the "new_projects" array with the structure below.
+- Generate atleast 1 ai suggestion in every project if there is no suggestion.
 
 Existing Projects (full details):
 {json.dumps(existing_projects, indent=2, cls=DateTimeEncoder)}
@@ -113,10 +123,22 @@ Return STRICT JSON ONLY exactly in this format:
       "project_id": "",
       "project_name": "",
       "project_type": "",
+      "updated_ai_suggestions": [{{
+          "point": "",
+          "priority": ""}}],
       "updated_summary": "",
       "updated_people": [],
       "updated_mail_ids": [],
-      "new_progress_logs": []
+      "new_progress_logs": [],
+      "tasks": [{{
+        "task_description": "",
+        "assigned_to": [{{
+          "employee_id": "",
+          "employee_priority": ""
+        }}],
+        "assignee": "",
+        "due_date": ""
+      }}]
     }}
   ],
   "new_projects": [
@@ -124,9 +146,21 @@ Return STRICT JSON ONLY exactly in this format:
       "project_name": "",
       "project_type": "",
       "summary": "",
+      "ai_suggestions": [{{
+          "point": "",
+          "priority": ""}}],
       "people_involved": [],
       "mail_ids": [],
-      "project_progress": []
+      "project_progress": [],
+      "tasks": [{{
+        "task_description": "",
+        "assigned_to": [{{
+          "employee_id": "",
+          "employee_priority": ""
+        }}],
+        "assignee": "",
+        "due_date": ""
+      }}]
     }}
   ],
   "ignored_mails": []
@@ -147,4 +181,64 @@ Rules:
             response_format={"type": "json_object"}
         )
         content = resp.choices[0].message.content
-        return self.extract_json(content)
+        return self.extract_json((content).replace("```", "").replace("json", ""))
+
+    def prioritize_tasks(self, project: Dict[str, Any], tasks: List[Dict[str, Any]]) -> str:
+        prompt = f"""
+You are a RELATIVE task-priority classification engine.
+
+IMPORTANT RULES:
+- Compare tasks ONLY against each other
+- Priority is RELATIVE among the provided tasks
+- Do NOT assume missing or external tasks
+- Even if only 2 or 3 tasks exist, you MUST assign High, Medium, and Low RELATIVELY
+
+PRIORITY DEFINITIONS:
+
+HIGH:
+- Most critical remaining task
+- foundational steps or architecture level 
+- Foundational or prerequisite tasks that enable other tasks
+- Architecture, schema, core logic, or blocking steps
+- The most critical tasks relative to the others
+
+MEDIUM:
+- Important but less critical than High
+- Can proceed in parallel or slightly later
+
+LOW:
+- Least urgent or impactful among remaining tasks
+- Can be safely deferred compared to other remaining task.
+
+DATE GUIDANCE:
+- Older incomplete tasks increase urgency
+- Date is a tie-breaker only
+- Date must NOT override architectural or dependency impact
+
+PROJECT CONTEXT:
+{str(project)}
+
+TASKS TO CATEGORIZE:
+{str(tasks)}
+
+RETURN STRICT JSON ONLY:
+- return in the exact same format as TASKS TO CATEGORIZE but with an added key "project_priority" with value as "High", "Medium", or "Low" for each task.
+- if the "project_priority" is already in the task, you MUST overwrite it based on RELATIVE priority among the provided tasks.
+
+FINAL VALIDATION RULE (MANDATORY):
+- Count the number of input tasks
+- Output MUST contain the SAME number of tasks
+- If even one task is missing or duplicated, the output is INVALID
+- NEVER return objects without task_id
+
+"""
+        resp = self.client.chat.completions.create(
+            model=self.model,
+            messages=[{
+                "role": "system",
+                "content": "You classify tasks by RELATIVE priority only."
+            },{"role": "user", "content": prompt}],
+            response_format={"type": "json_object"}
+        )
+        content = resp.choices[0].message.content
+        return self.extract_json((content).replace("```", "").replace("json", ""))

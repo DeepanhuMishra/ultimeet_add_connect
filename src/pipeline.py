@@ -5,6 +5,9 @@ from src.ingestors.slack_ingestor import SlackIngestor
 from src.ingestors.outlook_ingestor import OutlookIngestor
 from src.ingestors.hubspot_ingestor import HubSpotIngestor
 from src.utils.logger_utils import get_logger
+from dotenv import load_dotenv
+
+load_dotenv()
 
 logger = get_logger(__name__)
 
@@ -24,7 +27,7 @@ class IngestionPipeline:
         self.gmail = GmailIngestor(user_id, opensearch=self.opensearch, mongodb=self.mongodb, llm=self.llm)
         self.slack = SlackIngestor(user_id, opensearch=self.opensearch, mongodb=self.mongodb, llm=self.llm)
         self.outlook = OutlookIngestor(user_id, opensearch=self.opensearch, mongodb=self.mongodb, llm=self.llm)
-        self.hubspot = HubSpotIngestor(user_id, opensearch=self.opensearch, mongodb=self.mongodb, llm=self.llm)
+#        self.hubspot = HubSpotIngestor(user_id, opensearch=self.opensearch, mongodb=self.mongodb, llm=self.llm)
 
     def run(self, user_creds: Dict[str, Any]):
         logger.info(f"Triggering pipeline for user: {self.user_id}")
@@ -63,16 +66,16 @@ class IngestionPipeline:
                 errors["outlook"] = str(e)
                 results["outlook"] = None
 
-        if "hubspot" in user_creds:
-            logger.info(f"Running HubSpot ingestion for {self.user_id}")
-            try:
-                results["hubspot"] = self.hubspot.ingest(credentials=user_creds["hubspot"])
-            except Exception as e:
-                logger.error(f"HubSpot ingestion failed: {str(e)}", exc_info=True)
-                errors["hubspot"] = str(e)
-                results["hubspot"] = None
-        else:
-            results["hubspot"] = {"status": "skipped", "message": "No credentials found", "items_processed": 0}
+#        if "hubspot" in user_creds:
+#            logger.info(f"Running HubSpot ingestion for {self.user_id}")
+#            try:
+#                results["hubspot"] = self.hubspot.ingest(credentials=user_creds["hubspot"])
+#            except Exception as e:
+#                logger.error(f"HubSpot ingestion failed: {str(e)}", exc_info=True)
+#                errors["hubspot"] = str(e)
+#                results["hubspot"] = None
+#        else:
+#            results["hubspot"] = {"status": "skipped", "message": "No credentials found", "items_processed": 0}
 
         # Add error summary to results
         if errors:

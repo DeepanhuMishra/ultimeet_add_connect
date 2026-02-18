@@ -3,6 +3,9 @@ import time
 from datetime import datetime, timezone
 from typing import List, Dict, Any
 from src.ingestors.base_ingestor import BaseIngestor
+from dotenv import load_dotenv
+
+load_dotenv()
 
 class SlackIngestor(BaseIngestor):
     def ingest(self, batch_size: int = 5, **kwargs):

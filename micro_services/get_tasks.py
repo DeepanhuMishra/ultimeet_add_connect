@@ -8,6 +8,7 @@ dotenv.load_dotenv()
 client = MongoClient(os.getenv("MONGODB_URI"))
 db = client[os.getenv("DB_NAME")]
 tasks_col = db["tasks"]
+projects_col = db["projects"]
 
 def tasks(user_id, logger):
     try:
@@ -27,11 +28,21 @@ def tasks(user_id, logger):
                 "_id": 0,
                 "task_description": 1,
                 "project_priority": 1,
-                "project_id": 1
+                "project_id": 1,
+                "assignee": 1,
+                "due_date": 1,
+                "assigned_at": 1
             }
         )
 
         tasks = list(tasks_cursor)
+        for task in tasks:
+            project = projects_col.find_one(
+                {"project_id": task["project_id"]},
+                {"_id": 0, "project_name": 1}
+            )
+            task["project_name"] = project["project_name"] if project else "Unknown"
+
 
         if not tasks:
             return {

@@ -4,13 +4,16 @@ from datetime import datetime, timezone
 from typing import List, Dict, Any, Optional
 import uuid
 from src.utils.logger_utils import get_logger
+from dotenv import load_dotenv
+
+load_dotenv()
 
 logger = get_logger(__name__)
 
 class MongoDBService:
     def __init__(self):
-        self.uri = os.environ.get("MONGO_URI", "mongodb://localhost:27017")
-        self.db_name = os.environ.get("MONGO_DB", "ULTIMEET")
+        self.uri = os.environ.get("MONGODB_URI", "mongodb://localhost:27017")
+        self.db_name = os.environ.get("DB_NAME", "ULTIMEET")
         self.client = MongoClient(self.uri)
         self.db = self.client[self.db_name]
         self.projects_col = self.db[os.environ.get("PROJECTS_COLLECTION", "projects")]
@@ -19,6 +22,24 @@ class MongoDBService:
         self.login_col = self.db[os.environ.get("LOGIN_COLLECTION", "login_credentials")]
         self.access_tokens_col = self.db[os.environ.get("ACCESS_TOKENS_COLLECTION", "access_tokens")]
         self.tasks_col = self.db[os.environ.get("TASKS_COLLECTION", "tasks")]
+
+    def fetch_last_updated_at(self, user_id: str) -> Optional[datetime]:
+        """Fetch the last updated timestamp for a user from login credentials"""
+        user = self.access_tokens_col.find_one(
+            {"user_id": user_id},
+            {"_id": 0, "ingested_at": 1}
+        )
+        if user and "ingested_at" in user:
+            return user["ingested_at"]
+        return None
+
+    def update_ingestion_timestamp(self, user_id: str, timestamp: datetime) -> None:
+        """Update the ingestion timestamp for a user"""
+        self.access_tokens_col.update_one(
+            {"user_id": user_id},
+            {"$set": {"ingested_at": timestamp}},
+            upsert=True
+        )
 
     def fetch_user_credentials(self, user_id: str) -> Optional[Dict[str, Any]]:
         """Fetch access tokens for a user (OAuth credentials for Gmail, Slack, Outlook)"""
@@ -104,8 +125,7 @@ class MongoDBService:
             update_doc = {
                 "$set": update_fields,
                 "$setOnInsert": {
-                    "employee_id": eid,
-                    "projects_involved": []
+                    "employee_id": eid
                 },
                 "$addToSet": {"projects_involved": project_entry}
             }

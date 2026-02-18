@@ -3,6 +3,9 @@ import asyncio
 from datetime import datetime
 from motor.motor_asyncio import AsyncIOMotorClient
 import sys
+from dotenv import load_dotenv
+
+load_dotenv()
 
 # Adjust path to include project root
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "../..")))

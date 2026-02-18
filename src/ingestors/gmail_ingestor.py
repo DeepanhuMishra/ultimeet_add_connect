@@ -5,6 +5,9 @@ from typing import List, Dict, Any
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 from src.ingestors.base_ingestor import BaseIngestor
+from dotenv import load_dotenv
+
+load_dotenv()
 
 class GmailIngestor(BaseIngestor):
     def fetch_raw_data(self, credentials: Dict[str, Any]) -> List[Dict[str, Any]]:

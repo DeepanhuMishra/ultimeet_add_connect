@@ -4,6 +4,9 @@ from opensearchpy.connection import RequestsHttpConnection
 from requests_aws4auth import AWS4Auth
 from typing import List, Dict, Any
 from src.utils.logger_utils import get_logger
+from dotenv import load_dotenv
+
+load_dotenv()
 
 logger = get_logger(__name__)
 
